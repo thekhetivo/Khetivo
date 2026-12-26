@@ -70,6 +70,15 @@ import {
   getCoupons,
   saveCoupons,
 } from "@/lib/couponStore";
+import UniversalCropTemplateStudio, {
+  StudioCropPayload,
+} from "@/components/UniversalCropTemplateStudio";
+import {
+  CropCategory,
+  REGIONAL_AREA_UNITS,
+  UniversalCropTemplateMeta,
+  unpackUniversalGrowthTimeline,
+} from "@/lib/universalCropTemplate";
 
 // =========================================================================
 // 8 CORE ADMIN FEATURE TABS
@@ -191,6 +200,8 @@ export interface CropMasterTemplate {
   growthTimeline: GrowthStageMilestone[];
   dos: string[];
   donts: string[];
+  cropCategory?: CropCategory;
+  universalMeta?: UniversalCropTemplateMeta;
 }
 
 export interface SupportTicketAdmin {
@@ -654,6 +665,7 @@ export default function AdminPage() {
   const [cropSearch, setCropSearch] = useState("");
   const [selectedCropModal, setSelectedCropModal] = useState<CropMasterTemplate | null>(null);
   const [isAddCropModalOpen, setIsAddCropModalOpen] = useState(false);
+  const [editingCropObj, setEditingCropObj] = useState<CropMasterTemplate | null>(null);
   const [cropToDelete, setCropToDelete] = useState<CropMasterTemplate | null>(null);
   const [editingCropId, setEditingCropId] = useState<string | null>(null);
   const [newCropName, setNewCropName] = useState("");
@@ -885,14 +897,9 @@ export default function AdminPage() {
           const tmplData = await cropTemplatesRes.json();
           if (tmplData && Array.isArray(tmplData.templates)) {
             const liveCropTemplates: CropMasterTemplate[] = tmplData.templates.map((t: any) => {
-              let parsedTimeline: GrowthStageMilestone[] = [];
-              try {
-                if (typeof t.growthTimeline === "string" && t.growthTimeline.trim()) {
-                  parsedTimeline = JSON.parse(t.growthTimeline);
-                } else if (Array.isArray(t.growthTimeline)) {
-                  parsedTimeline = t.growthTimeline;
-                }
-              } catch {}
+              const unpacked = unpackUniversalGrowthTimeline(t.growthTimeline);
+              const parsedTimeline = unpacked.stages;
+              const universalMeta = t.universalMeta || unpacked.universalMeta;
 
               const varList = Array.isArray(t.varieties)
                 ? t.varieties
@@ -912,7 +919,7 @@ export default function AdminPage() {
                 duration: `${Number(t.durationDays) || 120} Days`,
                 defaultSoil: t.defaultSoil || "Alluvial Loam",
                 defaultIrrigation: t.defaultIrrigation || "Tubewell",
-                badge: `${t.season || "Seasonal"} Crop`,
+                badge: universalMeta?.cropCategory === "PERENNIAL_HORTICULTURE" ? "Perennial Horticulture" : `${t.season || "Seasonal"} Crop`,
                 targetYieldQuintals: t.targetYield || "20-25 Qtl/Acre",
                 irrigationThresholdMoisture: Number(t.irrigationThresholdMoisture) || 30,
                 criticalIrrigationStages: Array.isArray(t.criticalIrrigationStages) ? t.criticalIrrigationStages : [],
@@ -921,6 +928,8 @@ export default function AdminPage() {
                 pauFungicidePrescription: t.pauPrescription || "",
                 dos: Array.isArray(t.dos) ? t.dos : [],
                 donts: Array.isArray(t.donts) ? t.donts : [],
+                cropCategory: universalMeta?.cropCategory || t.cropCategory,
+                universalMeta,
               };
             });
 
@@ -1580,67 +1589,99 @@ export default function AdminPage() {
 
   const handleOpenNewCropModal = () => {
     setEditingCropId(null);
-    setNewCropName("");
-    setNewCropVariety("");
-    setNewCropRootStock("");
-    setNewCropCultivationArea("");
-    setNewCropVarieties("");
-    setNewCropSeason("Rabi");
-    setNewCropDuration(120);
-    setNewCropDefaultSoil(SOIL_TYPES[0]);
-    setNewCropDefaultIrrigation(IRRIGATION_TYPES[0]);
-    setNewCropBadge("Punjab & Haryana Standard");
-    setNewCropSowing("");
-    setNewCropYield("");
-    setNewCropMoistureThreshold(35);
-    setNewCropStages("");
-    setNewCropDiseases("Yellow Rust, Foliar Blight");
-    setNewCropPrescription("Follow PAU package of practices. Apply recommended fungicide on early symptoms.");
-    setNewCropTimeline(DEFAULT_PAU_GROWTH_TIMELINE);
-    setNewCropDos([
-      "Perform certified seed treatment with recommended fungicide before sowing",
-      "Ensure timely irrigation at critical growth stages",
-      "Follow soil-test based balanced fertilizer application",
-      "Scout fields weekly for early symptoms of pests or rusts",
-    ]);
-    setNewCropDonts([
-      "Do not allow standing water or stagnation in the field",
-      "Avoid excessive or uncalibrated nitrogen top-dressing",
-      "Do not spray chemicals during strong winds or extreme noon heat",
-      "Avoid delayed weeding beyond the critical crop-weed competition window",
-    ]);
-    setCropModalStep(1);
+    setEditingCropObj(null);
     setIsAddCropModalOpen(true);
   };
 
   const handleEditCropTemplate = (crop: CropMasterTemplate) => {
     setEditingCropId(crop.id);
-    setNewCropName(crop.name || crop.cropName);
-    setNewCropVariety(crop.variety || crop.varieties[0] || "");
-    setNewCropRootStock(crop.rootStock || "");
-    setNewCropCultivationArea(crop.cultivationArea || "");
-    setNewCropVarieties(crop.varieties.join(", "));
-    setNewCropSeason(crop.season || "Rabi");
-    setNewCropDuration(crop.durationDays || parseInt(crop.duration) || 120);
-    setNewCropDefaultSoil(crop.defaultSoil || SOIL_TYPES[0]);
-    setNewCropDefaultIrrigation(crop.defaultIrrigation || IRRIGATION_TYPES[0]);
-    setNewCropBadge(crop.badge || `${crop.season || "Rabi"} Crop`);
-    setNewCropSowing(crop.sowingWindow || "");
-    setNewCropYield(crop.targetYieldQuintals || "");
-    setNewCropMoistureThreshold(crop.irrigationThresholdMoisture || 35);
-    setNewCropDiseases(crop.majorDiseases ? crop.majorDiseases.join(", ") : "");
-    setNewCropPrescription(crop.pauFungicidePrescription || "");
-    setNewCropTimeline(crop.growthTimeline && crop.growthTimeline.length > 0 ? crop.growthTimeline : DEFAULT_PAU_GROWTH_TIMELINE);
-    setNewCropDos(crop.dos && crop.dos.length > 0 ? [...crop.dos] : [
-      "Perform certified seed treatment before sowing",
-      "Monitor soil moisture and irrigate at critical stages",
-    ]);
-    setNewCropDonts(crop.donts && crop.donts.length > 0 ? [...crop.donts] : [
-      "Do not allow standing water or stagnation in the field",
-      "Avoid excessive nitrogen top-dressing",
-    ]);
-    setCropModalStep(1);
+    setEditingCropObj(crop);
     setIsAddCropModalOpen(true);
+  };
+
+  const handleSaveUniversalCropTemplate = (payload: StudioCropPayload) => {
+    const derivedCriticalStages = payload.growthTimeline
+      .filter((s) => s.irrigationRequirement === "Critical")
+      .map((s) => `${s.stageName} (Days ${s.startDay}–${s.endDay})`);
+
+    const cropTemplate: CropMasterTemplate = {
+      id: payload.id || editingCropId || `cr-${Date.now()}`,
+      cropName: payload.cropName,
+      name: payload.name,
+      varieties: payload.varieties,
+      variety: payload.variety,
+      rootStock: payload.rootStock,
+      cultivationArea: payload.cultivationArea,
+      season: payload.season,
+      durationDays: payload.durationDays,
+      duration:
+        payload.universalMeta.cropCategory === "PERENNIAL_HORTICULTURE"
+          ? `Perennial (${payload.universalMeta.bearingStartYear ?? 3}–${payload.universalMeta.bearingEndYear ?? 25} yrs)`
+          : `${payload.durationDays} Days`,
+      sowingWindow: payload.sowingWindow,
+      defaultSoil: payload.defaultSoil,
+      defaultIrrigation: payload.defaultIrrigation,
+      badge: payload.badge,
+      targetYieldQuintals: payload.targetYieldQuintals,
+      irrigationThresholdMoisture: payload.irrigationThresholdMoisture,
+      criticalIrrigationStages:
+        derivedCriticalStages.length > 0
+          ? derivedCriticalStages
+          : ["Primary Critical Stage"],
+      growthTimeline: payload.growthTimeline,
+      majorDiseases: payload.majorDiseases,
+      pauFungicidePrescription: payload.pauFungicidePrescription,
+      dos: payload.dos,
+      donts: payload.donts,
+      cropCategory: payload.universalMeta.cropCategory,
+      universalMeta: payload.universalMeta,
+    };
+
+    const isUpdate = Boolean(editingCropId);
+    const updatedCrops = isUpdate
+      ? crops.map((c) => (c.id === editingCropId ? cropTemplate : c))
+      : [cropTemplate, ...crops];
+
+    setCrops(updatedCrops);
+    try {
+      localStorage.setItem("khetivo_admin_crops", JSON.stringify(updatedCrops));
+    } catch {}
+
+    fetch("/api/appwrite/crop-templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cropTemplate),
+    })
+      .then(async (res) => {
+        if (res && res.ok) {
+          const data = await res.json();
+          if (data.template && data.template.$id) {
+            setCrops((prev) =>
+              prev.map((c) => (c.id === cropTemplate.id ? { ...c, id: data.template.$id } : c))
+            );
+          }
+        }
+      })
+      .catch((err) => console.warn("Error saving universal crop template:", err));
+
+    const auditEntry: AuditLogEntry = {
+      id: `log-${Date.now()}`,
+      timestamp: new Date().toLocaleString(),
+      actor: "Admin",
+      action: isUpdate ? "UNIVERSAL_CROP_UPDATED" : "UNIVERSAL_CROP_CREATED",
+      entity: `${cropTemplate.cropName} [${payload.universalMeta.cropCategory}] (${cropTemplate.growthTimeline.length} Stages)`,
+      status: "Success",
+      ipAddress: "106.195.42.18",
+    };
+    setAuditLogs([auditEntry, ...auditLogs]);
+    showToast(
+      isUpdate
+        ? `Universal template "${cropTemplate.cropName}" updated!`
+        : `Universal template "${cropTemplate.cropName}" published!`
+    );
+    setIsAddCropModalOpen(false);
+    setEditingCropId(null);
+    setEditingCropObj(null);
   };
 
   const handleDeleteCropTemplate = (cropId: string) => {
@@ -3311,10 +3352,26 @@ export default function AdminPage() {
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <h3 className="text-sm font-bold text-[#26352D]">
                                     {crop.name || crop.cropName}
+                                    {crop.universalMeta?.cropNameHi ? (
+                                      <span className="text-[#55685D] font-medium ml-1.5">
+                                        ({crop.universalMeta.cropNameHi})
+                                      </span>
+                                    ) : null}
                                   </h3>
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E7F3EB] text-[#0C4B32] border border-[#C6E2D0]">
-                                    {crop.season}
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                    crop.universalMeta?.cropCategory === "PERENNIAL_HORTICULTURE"
+                                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                                      : "bg-[#E7F3EB] text-[#0C4B32] border-[#C6E2D0]"
+                                  }`}>
+                                    {crop.universalMeta?.cropCategory === "PERENNIAL_HORTICULTURE"
+                                      ? "Perennial"
+                                      : crop.season}
                                   </span>
+                                  {crop.universalMeta?.defaultAreaUnit && (
+                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200">
+                                      Unit: {REGIONAL_AREA_UNITS[crop.universalMeta.defaultAreaUnit]?.shortLabel || crop.universalMeta.defaultAreaUnit}
+                                    </span>
+                                  )}
                                   {crop.badge && (
                                     <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-[#F4F8F4] text-[#55685D] border border-[#DCE6DE]">
                                       {crop.badge}
@@ -5380,631 +5437,21 @@ export default function AdminPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 6: ADD CROP MASTER TEMPLATE (3-STEP GUIDED WIZARD)                  */}
+      {/* MODAL 6: UNIVERSAL CROP TEMPLATE STUDIO (v2.0 SPLIT-SCREEN WIZARD)        */}
       {/* ========================================================================= */}
-      {isAddCropModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-[#DCE6DE] shadow-2xl max-w-3xl w-full p-5 sm:p-6 space-y-4 my-8 animate-in fade-in zoom-in-95 text-xs max-h-[92vh] flex flex-col">
-            {/* Modal Header & Step Indicator */}
-            <div className="flex items-start justify-between pb-3 border-b border-[#E5ECE7] shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#E7F3EB] text-[#0C4B32] flex items-center justify-center font-bold text-sm shrink-0 border border-[#C6E2D0]">
-                  <Sprout className="w-5 h-5 text-[#0C4B32]" />
-                </div>
-                <div>
-                  <h3 className="text-sm sm:text-base font-bold text-[#26352D] flex items-center gap-2">
-                    <span>{editingCropId ? "Edit Crop Template" : "Add Crop Template"}</span>
-                  </h3>
-                  <p className="text-[11px] text-[#55685D] mt-0.5">
-                    {cropModalStep === 1 && "Step 1 of 3: Basic Details & Varieties"}
-                    {cropModalStep === 2 && "Step 2 of 3: Growth Stages & Water Schedule"}
-                    {cropModalStep === 3 && "Step 3 of 3: Recommended Do's and Don'ts"}
-                  </p>
-                </div>
-              </div>
-
-              {/* Step Badges */}
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setCropModalStep(1)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${cropModalStep === 1
-                      ? "bg-[#0C4B32] text-white shadow-2xs"
-                      : "bg-[#F4F8F4] text-[#55685D] hover:bg-[#E7F3EB]"
-                    }`}
-                >
-                  1. Basic Info
-                </button>
-                <ChevronRight className="w-3 h-3 text-[#889B90]" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!newCropName.trim()) {
-                      alert("Please provide the crop name first.");
-                      return;
-                    }
-                    setCropModalStep(2);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${cropModalStep === 2
-                      ? "bg-[#0C4B32] text-white shadow-2xs"
-                      : "bg-[#F4F8F4] text-[#55685D] hover:bg-[#E7F3EB]"
-                    }`}
-                >
-                  2. Growth Stages
-                </button>
-                <ChevronRight className="w-3 h-3 text-[#889B90]" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!newCropName.trim()) {
-                      alert("Please provide the crop name first.");
-                      return;
-                    }
-                    setCropModalStep(3);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${cropModalStep === 3
-                      ? "bg-[#0C4B32] text-white shadow-2xs"
-                      : "bg-[#F4F8F4] text-[#55685D] hover:bg-[#E7F3EB]"
-                    }`}
-                >
-                  3. Do's & Don'ts
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAddCropModalOpen(false);
-                    setCropModalStep(1);
-                  }}
-                  className="p-1.5 text-[#889B90] hover:text-[#26352D] rounded-xl hover:bg-[#F4F8F4] transition-colors cursor-pointer ml-1"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Step Body */}
-            <div className="flex-1 overflow-y-auto pr-1">
-              {/* STEP 1: CROP PROFILE */}
-              {cropModalStep === 1 && (
-                <div className="space-y-4 animate-in fade-in py-1">
-                  <div className="p-3 bg-[#F8FAF8] rounded-xl border border-[#E5ECE7] text-xs text-[#55685D]">
-                    Enter basic crop profile details. All fields are pre-filled with sensible defaults.
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Crop Name <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newCropName}
-                        onChange={(e) => setNewCropName(e.target.value)}
-                        placeholder="e.g. Wheat (Kanak)"
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Season <span className="text-red-500">*</span>
-                      </label>
-                      <select
-                        value={newCropSeason}
-                        onChange={(e) => setNewCropSeason(e.target.value as "Rabi" | "Kharif" | "Zaid" | "Annual")}
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D] font-medium cursor-pointer"
-                      >
-                        <option value="Rabi">Rabi (Winter)</option>
-                        <option value="Kharif">Kharif (Monsoon)</option>
-                        <option value="Zaid">Zaid (Summer)</option>
-                        <option value="Annual">Annual / Perennial</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Variety
-                      </label>
-                      <input
-                        type="text"
-                        value={newCropVariety}
-                        onChange={(e) => setNewCropVariety(e.target.value)}
-                        placeholder="e.g. HD 2967, Gala"
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Root Stock/ Seed Type
-                      </label>
-                      <select
-                        value={
-                          ["HyBrid Seed", "MM9", "M111", "G969", "Seedling"].includes(newCropRootStock)
-                            ? newCropRootStock
-                            : newCropRootStock === ""
-                            ? ""
-                            : "Others"
-                        }
-                        onChange={(e) => setNewCropRootStock(e.target.value)}
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D] font-medium cursor-pointer"
-                      >
-                        <option value="" disabled>
-                          Select Root Stock / Seed Type
-                        </option>
-                        <option value="HyBrid Seed">HyBrid Seed</option>
-                        <option value="MM9">MM9</option>
-                        <option value="M111">M111</option>
-                        <option value="G969">G969</option>
-                        <option value="Seedling">Seedling</option>
-                        <option value="Others">Others</option>
-                      </select>
-                      {newCropRootStock !== "" &&
-                        !["HyBrid Seed", "MM9", "M111", "G969", "Seedling"].includes(newCropRootStock) && (
-                          <input
-                            type="text"
-                            value={newCropRootStock === "Others" ? "" : newCropRootStock}
-                            onChange={(e) => setNewCropRootStock(e.target.value || "Others")}
-                            placeholder="Enter Root Stock / Seed Type manually"
-                            className="w-full mt-2 px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D]"
-                          />
-                        )}
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Duration (Days)
-                      </label>
-                      <input
-                        type="number"
-                        min={30}
-                        max={365}
-                        value={newCropDuration}
-                        onChange={(e) => setNewCropDuration(Number(e.target.value))}
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Plantation / Sowing Window
-                      </label>
-                      <input
-                        type="text"
-                        value={newCropSowing}
-                        onChange={(e) => setNewCropSowing(e.target.value)}
-                        placeholder="e.g. 25 Oct – 15 Nov"
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Plantation / Sowing Date
-                      </label>
-                      <input
-                        type="text"
-                        value={newCropYield}
-                        onChange={(e) => setNewCropYield(e.target.value)}
-                        placeholder="e.g. 22 – 25 Qtl/Acre"
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Cultivation area
-                      </label>
-                      <input
-                        type="text"
-                        value={newCropCultivationArea}
-                        onChange={(e) => setNewCropCultivationArea(e.target.value)}
-                        placeholder="example Nali, Acres, Bigha"
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Best Soil Type
-                      </label>
-                      <select
-                        value={newCropDefaultSoil}
-                        onChange={(e) => setNewCropDefaultSoil(e.target.value)}
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D] cursor-pointer"
-                      >
-                        {SOIL_TYPES.map((soil) => (
-                          <option key={soil} value={soil}>
-                            {soil}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#26352D] mb-1">
-                        Recommended Irrigation Method
-                      </label>
-                      <select
-                        value={newCropDefaultIrrigation}
-                        onChange={(e) => setNewCropDefaultIrrigation(e.target.value)}
-                        className="w-full px-3 py-2 bg-[#FBFDFB] rounded-xl border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D] cursor-pointer"
-                      >
-                        {IRRIGATION_TYPES.map((irri) => (
-                          <option key={irri} value={irri}>
-                            {irri}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 2: GROWTH STAGE TIMELINE */}
-              {cropModalStep === 2 && (
-                <div className="space-y-3.5 animate-in fade-in py-1">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-[#F8FAF8] border border-[#E5ECE7]">
-                    <div>
-                      <h4 className="text-xs font-bold text-[#0C4B32] flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-[#278449]" />
-                        <span>Crop Growth Stages ({newCropTimeline.length} Stages)</span>
-                      </h4>
-                      <p className="text-[11px] text-[#55685D] mt-0.5">
-                        Total duration: {Math.max(...newCropTimeline.map((s) => s.endDay), newCropDuration)} days from sowing.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 self-start sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={handleResetTimeline}
-                        className="px-2.5 py-1 text-[11px] font-medium text-[#0C4B32] bg-white border border-[#DCE6DE] rounded-lg hover:bg-[#F4F8F4] transition-colors cursor-pointer"
-                        title="Reload Standard Stages"
-                      >
-                        Reset to Standard Stages
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleAddTimelineStage}
-                        className="px-2.5 py-1 text-[11px] font-semibold text-white bg-[#0C4B32] hover:bg-[#083624] rounded-lg transition-colors inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>Add Stage</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                    {newCropTimeline.map((stage, idx) => (
-                      <div
-                        key={stage.id}
-                        className="p-3 rounded-xl border border-[#E5ECE7] bg-white hover:border-[#278449]/50 shadow-2xs transition-all space-y-2 text-xs"
-                      >
-                        <div className="grid grid-cols-12 gap-2 items-center">
-                          <div className="col-span-12 sm:col-span-1 flex items-center gap-2 sm:justify-center">
-                            <span className="w-5 h-5 rounded-full bg-[#0C4B32] text-white flex items-center justify-center text-[10px] font-bold">
-                              {idx + 1}
-                            </span>
-                            <span className="text-[11px] font-bold text-[#26352D] sm:hidden">
-                              Stage {idx + 1}
-                            </span>
-                          </div>
-
-                          <div className="col-span-12 sm:col-span-5">
-                            <label className="block text-[9px] uppercase tracking-wider text-[#55685D] font-bold mb-0.5">
-                              Stage Name <span className="text-red-500">*</span>
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              value={stage.stageName}
-                              onChange={(e) => handleUpdateTimelineStage(stage.id, "stageName", e.target.value)}
-                              placeholder="e.g. Sowing / Germination"
-                              className="w-full px-2.5 py-1.5 bg-[#FBFDFB] rounded-lg border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D] text-xs font-medium"
-                            />
-                          </div>
-
-                          <div className="col-span-6 sm:col-span-3 flex items-center gap-1.5">
-                            <div className="flex-1">
-                              <label className="block text-[9px] uppercase tracking-wider text-[#55685D] font-bold mb-0.5">
-                                Start Day
-                              </label>
-                              <input
-                                type="number"
-                                min={0}
-                                value={stage.startDay}
-                                onChange={(e) => handleUpdateTimelineStage(stage.id, "startDay", Number(e.target.value))}
-                                className="w-full px-2 py-1.5 bg-[#FBFDFB] rounded-lg border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D] text-xs"
-                              />
-                            </div>
-                            <span className="text-[#889B90] text-xs pt-4 font-bold">–</span>
-                            <div className="flex-1">
-                              <label className="block text-[9px] uppercase tracking-wider text-[#55685D] font-bold mb-0.5">
-                                End Day
-                              </label>
-                              <input
-                                type="number"
-                                min={stage.startDay}
-                                value={stage.endDay}
-                                onChange={(e) => handleUpdateTimelineStage(stage.id, "endDay", Number(e.target.value))}
-                                className="w-full px-2 py-1.5 bg-[#FBFDFB] rounded-lg border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D] text-xs"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="col-span-5 sm:col-span-2">
-                            <label className="block text-[9px] uppercase tracking-wider text-[#55685D] font-bold mb-0.5">
-                              Water Need
-                            </label>
-                            <select
-                              value={stage.irrigationRequirement}
-                              onChange={(e) =>
-                                handleUpdateTimelineStage(
-                                  stage.id,
-                                  "irrigationRequirement",
-                                  e.target.value as GrowthStageMilestone["irrigationRequirement"]
-                                )
-                              }
-                              className={`w-full px-2 py-1.5 rounded-lg border text-xs font-semibold outline-none cursor-pointer ${stage.irrigationRequirement === "Critical"
-                                  ? "bg-red-50 text-red-800 border-red-200"
-                                  : stage.irrigationRequirement === "Moderate"
-                                    ? "bg-blue-50 text-blue-800 border-blue-200"
-                                    : stage.irrigationRequirement === "Withhold"
-                                      ? "bg-amber-50 text-amber-800 border-amber-200"
-                                      : "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                }`}
-                            >
-                              <option value="Critical">🔴 Critical (Must Water)</option>
-                              <option value="Moderate">🔵 Medium</option>
-                              <option value="Low">🟢 Low</option>
-                              <option value="Withhold">🟠 No Water (Dry)</option>
-                            </select>
-                          </div>
-
-                          <div className="col-span-1 sm:col-span-1 flex items-center justify-end pt-3">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveTimelineStage(stage.id)}
-                              disabled={newCropTimeline.length <= 1}
-                              className="p-1.5 text-[#889B90] hover:text-red-600 disabled:opacity-20 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
-                              title="Remove Stage"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-[9px] uppercase tracking-wider text-[#55685D] font-bold mb-0.5">
-                            Farming Task / Fertilizer / Spray
-                          </label>
-                          <input
-                            type="text"
-                            value={stage.recommendedActivity}
-                            onChange={(e) => handleUpdateTimelineStage(stage.id, "recommendedActivity", e.target.value)}
-                            placeholder="e.g. Apply 1st Urea dose (45 kg/acre) & weed spray."
-                            className="w-full px-2.5 py-1.5 bg-[#FBFDFB] rounded-lg border border-[#DCE6DE] focus:border-[#0C4B32] outline-none text-[#26352D] text-xs"
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-white border border-[#E5ECE7] flex items-center justify-between text-[11px] text-[#55685D]">
-                    <span>
-                      Critical Watering Stages:{" "}
-                      <strong className="text-red-700 font-bold">
-                        {newCropTimeline.filter((s) => s.irrigationRequirement === "Critical").length} stages
-                      </strong>
-                    </span>
-                    <span className="font-mono">
-                      Total Stages: {newCropTimeline.length}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 3: RECOMMENDED DO'S & DON'TS POINTS (UP AND DOWN STACKED) */}
-              {cropModalStep === 3 && (
-                <div className="space-y-4 animate-in fade-in py-1">
-                  {/* TOP: RECOMMENDED DO'S (FULL WIDTH) */}
-                  <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200/90 space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-emerald-200/70">
-                      <label className="text-xs font-bold text-emerald-950 flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                        <span>Recommended Do&apos;s ({newCropDos.length} Points)</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleAddDoPoint}
-                        className="text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 px-3 py-1 rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Do Point</span>
-                      </button>
-                    </div>
-
-                    <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
-                      {newCropDos.map((point, idx) => (
-                        <div key={idx} className="flex items-center gap-2">
-                          <span className="w-6 h-6 rounded-full bg-emerald-200/80 text-emerald-900 text-[11px] font-bold flex items-center justify-center shrink-0">
-                            {idx + 1}
-                          </span>
-                          <input
-                            type="text"
-                            value={point}
-                            onChange={(e) => handleUpdateDoPoint(idx, e.target.value)}
-                            placeholder={`Do Point #${idx + 1}: e.g. Perform certified seed treatment with recommended fungicide before sowing`}
-                            className="flex-1 px-3 py-2 bg-white rounded-xl border border-emerald-200 focus:border-emerald-600 outline-none text-[#26352D] text-xs shadow-2xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveDoPoint(idx)}
-                            disabled={newCropDos.length <= 1}
-                            className="p-2 text-[#889B90] hover:text-red-700 hover:bg-red-50 rounded-xl transition-colors cursor-pointer disabled:opacity-20 disabled:cursor-not-allowed shrink-0"
-                            title="Remove point"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-
-                    <span className="text-[10px] text-[#55685D] block">
-                      Best agronomic practices to follow for healthy growth and maximum yield.
-                    </span>
-                  </div>
-
-                  {/* BOTTOM: THINGS TO AVOID (DON'TS) (FULL WIDTH) */}
-                  <div className="p-4 rounded-2xl bg-red-50/50 border border-red-200/90 space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-red-200/70">
-                      <label className="text-xs font-bold text-red-950 flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" />
-                        <span>Things to Avoid (Don&apos;ts) ({newCropDonts.length} Points)</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleAddDontPoint}
-                        className="text-[11px] font-semibold text-red-800 hover:text-red-950 bg-red-100 hover:bg-red-200 border border-red-300 px-3 py-1 rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Don&apos;t Point</span>
-                      </button>
-                    </div>
-
-                    <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
-                      {newCropDonts.map((point, idx) => (
-                        <div key={idx} className="flex items-center gap-2">
-                          <span className="w-6 h-6 rounded-full bg-red-200/80 text-red-900 text-[11px] font-bold flex items-center justify-center shrink-0">
-                            {idx + 1}
-                          </span>
-                          <input
-                            type="text"
-                            value={point}
-                            onChange={(e) => handleUpdateDontPoint(idx, e.target.value)}
-                            placeholder={`Don't Point #${idx + 1}: e.g. Do not allow standing water or moisture stagnation in the root zone`}
-                            className="flex-1 px-3 py-2 bg-white rounded-xl border border-red-200 focus:border-red-600 outline-none text-[#26352D] text-xs shadow-2xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveDontPoint(idx)}
-                            disabled={newCropDonts.length <= 1}
-                            className="p-2 text-[#889B90] hover:text-red-700 hover:bg-red-50 rounded-xl transition-colors cursor-pointer disabled:opacity-20 disabled:cursor-not-allowed shrink-0"
-                            title="Remove point"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-
-                    <span className="text-[10px] text-[#55685D] block">
-                      Common errors, chemical overdoses, and harmful practices to avoid.
-                    </span>
-                  </div>
-
-                  {/* Summary Review Card */}
-                  <div className="p-3.5 rounded-xl bg-[#F8FAF8] border border-[#DCE6DE] space-y-2 text-xs">
-                    <span className="text-[11px] font-bold text-[#0C4B32] uppercase tracking-wider block">
-                      Summary Preview
-                    </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                      <div>
-                        <span className="text-[#889B90] block">Crop Name:</span>
-                        <strong className="text-[#26352D]">{newCropName || "Untitled"}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[#889B90] block">Season:</span>
-                        <strong className="text-[#0C4B32]">{newCropSeason}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[#889B90] block">Main Variety:</span>
-                        <strong className="text-[#26352D]">{newCropVariety || "Standard"}</strong>
-                      </div>
-                      <div>
-                        <span className="text-[#889B90] block">Duration:</span>
-                        <strong className="text-[#26352D]">{newCropDuration} Days</strong>
-                      </div>
-                      <div className="sm:col-span-2">
-                        <span className="text-[#889B90] block">Soil Type:</span>
-                        <span className="text-[#26352D] font-medium truncate block">{newCropDefaultSoil}</span>
-                      </div>
-                      <div className="sm:col-span-2">
-                        <span className="text-[#889B90] block">Irrigation Method:</span>
-                        <span className="text-[#26352D] font-medium truncate block">{newCropDefaultIrrigation}</span>
-                      </div>
-                      <div>
-                        <span className="text-[#889B90] block">Growth Stages:</span>
-                        <strong className="text-[#26352D]">{newCropTimeline.length} Stages</strong>
-                      </div>
-                      <div>
-                        <span className="text-[#889B90] block">Do&apos;s &amp; Don&apos;ts:</span>
-                        <strong className="text-[#0C4B32]">
-                          {newCropDos.filter(Boolean).length} Do&apos;s • {newCropDonts.filter(Boolean).length} Don&apos;ts
-                        </strong>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Modal Footer Controls */}
-            <div className="pt-3 border-t border-[#E5ECE7] flex items-center justify-between gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAddCropModalOpen(false);
-                  setCropModalStep(1);
-                }}
-                className="px-4 py-2 text-xs font-medium rounded-xl text-[#55685D] hover:text-[#26352D] border border-[#DCE6DE] cursor-pointer"
-              >
-                Cancel
-              </button>
-
-              <div className="flex items-center gap-2">
-                {cropModalStep > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setCropModalStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3) : 1))}
-                    className="px-4 py-2 text-xs font-semibold rounded-xl text-[#0C4B32] bg-[#F4F8F4] hover:bg-[#E7F3EB] border border-[#DCE6DE] transition-colors cursor-pointer"
-                  >
-                    ← Previous Step
-                  </button>
-                )}
-
-                {cropModalStep < 3 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (cropModalStep === 1 && !newCropName.trim()) {
-                        alert("Please enter the crop name.");
-                        return;
-                      }
-                      setCropModalStep((prev) => ((prev + 1) as 1 | 2 | 3));
-                    }}
-                    className="btn btn-primary text-xs px-5 py-2 font-medium inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Continue to Step {cropModalStep + 1}</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleCreateCropTemplate()}
-                    className="btn btn-primary text-xs px-5 py-2 font-medium cursor-pointer"
-                  >
-                    {editingCropId ? "Update & Save Template" : "Save & Publish Crop Template"}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <UniversalCropTemplateStudio
+        key={editingCropObj?.id || (isAddCropModalOpen ? "new-open" : "closed")}
+        isOpen={isAddCropModalOpen}
+        onClose={() => {
+          setIsAddCropModalOpen(false);
+          setEditingCropId(null);
+          setEditingCropObj(null);
+        }}
+        onSave={handleSaveUniversalCropTemplate}
+        editingCrop={editingCropObj}
+        soilTypes={SOIL_TYPES}
+        irrigationTypes={IRRIGATION_TYPES}
+      />
 
       {/* ========================================================================= */}
       {/* MODAL: VIEW CROP MASTER TIMELINE & PROTOCOL                               */}

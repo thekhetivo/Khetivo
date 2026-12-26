@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { APPWRITE_CONFIG } from "@/lib/appwriteConfig";
 import { getServerDatabases } from "@/lib/appwriteServer";
+import {
+  packUniversalGrowthTimeline,
+  unpackUniversalGrowthTimeline,
+} from "@/lib/universalCropTemplate";
 import { ID, Query } from "node-appwrite";
 
 // GET: List all crop master templates
@@ -14,10 +18,19 @@ export async function GET(req: NextRequest) {
       [Query.limit(100), Query.orderAsc("cropName")]
     );
 
+    const templates = response.documents.map((doc: any) => {
+      const { stages, universalMeta } = unpackUniversalGrowthTimeline(doc.growthTimeline);
+      return {
+        ...doc,
+        growthTimeline: stages,
+        ...(universalMeta ? { universalMeta, cropCategory: universalMeta.cropCategory } : {}),
+      };
+    });
+
     return NextResponse.json({
       success: true,
       total: response.total,
-      templates: response.documents,
+      templates,
     });
   } catch (error: any) {
     console.error("[Appwrite list crop_templates error]:", error);
@@ -51,6 +64,7 @@ export async function POST(req: NextRequest) {
       criticalIrrigationStages = [],
       majorDiseases = [],
       growthTimeline = [],
+      universalMeta,
       pauPrescription = "",
       pauFungicidePrescription = "",
       dos = [],
@@ -88,9 +102,13 @@ export async function POST(req: NextRequest) {
       ? donts
       : (typeof donts === "string" && donts.trim() ? [donts.trim()] : []);
 
-    const growthTimelineStr = typeof growthTimeline === "string"
-      ? growthTimeline
-      : JSON.stringify(growthTimeline || []);
+    const unpacked = unpackUniversalGrowthTimeline(growthTimeline);
+    const resolvedStages = Array.isArray(growthTimeline) ? growthTimeline : unpacked.stages;
+    const resolvedMeta = universalMeta || unpacked.universalMeta;
+    const growthTimelineStr =
+      typeof growthTimeline === "string" && !resolvedMeta
+        ? growthTimeline
+        : packUniversalGrowthTimeline(resolvedStages, resolvedMeta);
 
     const documentData = {
       cropName: finalCropName,

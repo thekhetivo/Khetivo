@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { unpackUniversalGrowthTimeline } from "@/lib/universalCropTemplate";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -1049,15 +1050,9 @@ export function normalizeCropTemplate(raw: any): CropMasterTemplate {
   const pauFungicidePrescription = raw.pauFungicidePrescription || raw.pauPrescription || "Consult PAU Package of Practices for timely application.";
 
   let growthTimeline: GrowthStageMilestone[] = DEFAULT_PAU_GROWTH_TIMELINE;
-  if (typeof raw.growthTimeline === "string" && raw.growthTimeline.trim()) {
-    try {
-      const parsed = JSON.parse(raw.growthTimeline);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        growthTimeline = parsed;
-      }
-    } catch {}
-  } else if (Array.isArray(raw.growthTimeline) && raw.growthTimeline.length > 0) {
-    growthTimeline = raw.growthTimeline;
+  const unpackedTimeline = unpackUniversalGrowthTimeline(raw.growthTimeline);
+  if (unpackedTimeline.stages.length > 0) {
+    growthTimeline = unpackedTimeline.stages;
   }
 
   const dos = Array.isArray(raw.dos) && raw.dos.length > 0 ? raw.dos : undefined;
